@@ -1,4 +1,4 @@
-const API_KEY = 'AIzaSyAke4waopLLbvB_263wtdg6_OZcNh_Wwfs';
+const API_KEY = '[Enter your own API Key]';
 
 const form = document.getElementById('generator-form');
 const jobTitleInput = document.getElementById('job-title');
@@ -30,7 +30,7 @@ form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const jobTitle = jobTitleInput.value.trim();
     const selectedModel = document.querySelector('input[name="model"]:checked').value;
-    
+
     if (!jobTitle) return;
 
     // Show loading state
@@ -38,7 +38,7 @@ form.addEventListener('submit', async (e) => {
 
     try {
         const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${API_KEY}`;
-        
+
         const response = await fetch(apiUrl, {
             method: 'POST',
             headers: {
@@ -66,28 +66,42 @@ form.addEventListener('submit', async (e) => {
         });
 
         const data = await response.json();
-        
+
         if (data.error) {
-            throw new Error(data.error.message || 'API Error');
+            throw new Error(`${data.error.status}: ${data.error.message}`);
         }
 
-        const content = data.candidates[0].content.parts[0].text.trim();
-        
+        if (!data.candidates || data.candidates.length === 0) {
+            // Check if it was blocked by safety filters
+            const feedback = data.promptFeedback;
+            if (feedback && feedback.blockReason) {
+                throw new Error(`Content blocked by safety filters: ${feedback.blockReason}`);
+            }
+            throw new Error('No response from AI. Try a different role.');
+        }
+
+        const candidate = data.candidates[0];
+        if (candidate.finishReason === 'SAFETY' || candidate.finishReason === 'RECITATION') {
+            throw new Error(`AI refused to generate: ${candidate.finishReason}`);
+        }
+
+        const content = candidate.content.parts[0].text.trim();
+
         if (content.includes('INVALID_INPUT')) {
             showError('Please check your input and enter a valid job role.');
             return;
         }
 
         currentQuestions = parseQuestions(content);
-        
+
         if (currentQuestions.length === 0) {
-            throw new Error('Failed to parse questions.');
+            throw new Error('Could not parse questions. The AI might have returned an unexpected format.');
         }
 
         displayResults(currentQuestions);
     } catch (error) {
-        console.error('Error:', error);
-        showError('Failed to generate questions. Please try again.');
+        console.error('Detailed Error:', error);
+        showError(`Error: ${error.message}`);
     } finally {
         stopLoading();
     }
@@ -97,7 +111,7 @@ function startLoading() {
     loadingContainer.classList.remove('hidden');
     let index = 0;
     loadingText.innerText = LOADING_MESSAGES[0];
-    
+
     loadingInterval = setInterval(() => {
         index = (index + 1) % LOADING_MESSAGES.length;
         loadingText.innerText = LOADING_MESSAGES[index];
@@ -118,7 +132,7 @@ function parseQuestions(text) {
 
 function displayResults(questions) {
     questionsList.innerHTML = '';
-    
+
     questions.forEach((q, index) => {
         const card = document.createElement('div');
         card.className = 'question-card';
@@ -151,14 +165,14 @@ copyBtn.addEventListener('click', async () => {
     const textToCopy = currentQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n\n');
     try {
         await navigator.clipboard.writeText(textToCopy);
-        
+
         const originalText = copyBtn.innerHTML;
         copyBtn.innerHTML = `
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
             <span>Copied!</span>
         `;
         copyBtn.classList.add('success');
-        
+
         setTimeout(() => {
             copyBtn.innerHTML = originalText;
             copyBtn.classList.remove('success');
